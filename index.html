@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Code Explorer (Intel-specific)</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; margin: 0; padding: 20px; background-color: #f5f7fb; color: #1c1e21; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        .controls { display: flex; gap: 16px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+        .segmented { display: inline-flex; border: 1px solid #d0d7de; border-radius: 6px; overflow: hidden; background: #fff; }
+        .segmented button { padding: 8px 12px; border: none; background: transparent; cursor: pointer; font-size: 14px; }
+        .segmented button.active { background: #0969da; color: #fff; }
+        select { padding: 6px 8px; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; font-size: 14px; }
+        .grid { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: 16px; }
+        .card { background: #fff; border: 1px solid #e1e4e8; border-radius: 8px; overflow: hidden; }
+        .card h3 { margin: 0; padding: 10px 12px; background: #f6f8fa; border-bottom: 1px solid #e1e4e8; font-size: 14px; }
+        .content { padding: 12px; }
+        .message-block { background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 6px; font-family: 'Monaco', 'Menlo', monospace; font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-wrap: break-word; max-height: 420px; overflow: auto; }
+        .muted { color: #6b7280; }
+        .details { background: #fff; border: 1px dashed #d1d5db; border-radius: 6px; padding: 8px 10px; }
+        details summary { cursor: pointer; font-weight: 600; }
+        .row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+        .spacer { flex: 1; }
+        .btn { padding: 8px 12px; background: #0969da; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; }
+        .btn:disabled { background: #9aa6b2; cursor: not-allowed; }
+        .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #3730a3; font-size: 12px; border: 1px solid #c7d2fe; }
+        .kpi { font-weight: 600; }
+        .error { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; padding: 8px 10px; border-radius: 6px; margin-bottom: 12px; display: none; }
+        .small { font-size: 12px; color: #6b7280; }
+        @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div id="errorBox" class="error"></div>
+        <div class="controls">
+            <div class="segmented" role="tablist" aria-label="SFT Dataset">
+                <button id="btnNew" class="active" onclick="switchDataset('new')">New SFT</button>
+                <button id="btnOld" onclick="switchDataset('old')">Old SFT</button>
+                <button id="btnQwen3" onclick="switchDataset('qwen3')">Qwen3</button>
+            </div>
+            <div class="row">
+                <label for="sampleSelect" class="muted">Sample ID</label>
+                <select id="sampleSelect" onchange="onSampleChange()">
+                    <option value="">Loading...</option>
+                </select>
+            </div>
+            <div class="row">
+                <button class="btn" id="prevBtn" onclick="prevSample()">← Prev</button>
+                <button class="btn" id="nextBtn" onclick="nextSample()">Next →</button>
+            </div>
+            <div class="spacer"></div>
+            <div class="pill" id="datasetBadge">Dataset: New SFT</div>
+        </div>
+
+        <div class="grid">
+            <div class="card" style="grid-column: 1 / -1;">
+                <h3>Prompt Context</h3>
+                <div class="content">
+                    <div class="row" style="margin-bottom: 8px;">
+                        <div>Sample <span id="position" class="kpi">-</span></div>
+                    </div>
+                    <div class="row" style="align-items:flex-start; gap:24px;">
+                        <div style="flex: 1;">
+                            <div class="muted" style="margin-bottom:6px;">User Question</div>
+                            <div id="userQuestion" class="message-block">-</div>
+                        </div>
+                        <div style="flex: 1;">
+                            <details class="details">
+                                <summary>System Prompt (click to expand)</summary>
+                                <div id="systemPrompt" class="message-block" style="margin-top:8px;">-</div>
+                            </details>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 id="sftHeader">SFT Model Response</h3>
+                <div class="content">
+                    <div id="sftResponse" class="message-block">-</div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 id="baseHeader">Base Model Response</h3>
+                <div class="content">
+                    <div id="baseResponse" class="message-block">-</div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 id="gtHeader">Ground Truth (messages.assistant)</h3>
+                <div class="content">
+                    <div id="gtResponse" class="message-block">-</div>
+                </div>
+            </div>
+
+            <div class="card" style="grid-column: 1 / -1;">
+                <h3>Research Question Mapping</h3>
+                <div class="content">
+                    <div class="row">
+                        <div><span class="muted">Found In:</span> <span id="rqFoundIn" class="kpi">-</span></div>
+                        <div><span class="muted">Source Domain:</span> <span id="rqSourceDomain" class="kpi">-</span></div>
+                        <div><span class="muted">Target Domain:</span> <span id="rqTargetDomain" class="kpi">-</span></div>
+                        <div class="spacer"></div>
+                        <button id="rqExtraBtn" class="btn" onclick="toggleExtra()" disabled>Extra Information</button>
+                    </div>
+                    <div id="rqExtra" class="message-block" style="display:none; margin-top:10px;">-</div>
+                    <div id="rqStatus" class="small" style="margin-top:6px;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let dataset = 'new';
+        let ids = [];
+        let index = 0;
+        let lastRQ = null;
+
+        function showError(msg) { const box = document.getElementById('errorBox'); box.textContent = msg; box.style.display = 'block'; }
+        function clearError() { const box = document.getElementById('errorBox'); box.style.display = 'none'; box.textContent = ''; }
+
+        function switchDataset(kind) { dataset = kind; document.getElementById('btnNew').classList.toggle('active', kind === 'new'); document.getElementById('btnOld').classList.toggle('active', kind === 'old'); document.getElementById('btnQwen3').classList.toggle('active', kind === 'qwen3'); document.getElementById('datasetBadge').textContent = `Dataset: ${kind === 'new' ? 'New SFT' : (kind === 'old' ? 'Old SFT' : 'Qwen3')}`; applyDatasetHeadings(); loadIds(); }
+
+        function applyDatasetHeadings() {
+            const sftH = document.getElementById('sftHeader');
+            const baseH = document.getElementById('baseHeader');
+            const gtH = document.getElementById('gtHeader');
+            if (dataset === 'qwen3') {
+                sftH.textContent = 'Qwen3 SFTed';
+                baseH.textContent = 'Qwen2.5 SFTed';
+                gtH.textContent = 'Ground Truth';
+            } else {
+                sftH.textContent = 'SFT Model Response';
+                baseH.textContent = 'Base Model Response';
+                gtH.textContent = 'Ground Truth (messages.assistant)';
+            }
+        }
+
+        async function loadIds() {
+            clearError(); index = 0; setLoading(true);
+            const idsUrl = dataset === 'new' ? '/data/new_ids' : (dataset === 'old' ? '/data/old_ids' : '/data/qwen3_ids');
+            try {
+                const res = await fetch(idsUrl);
+                if (!res.ok) throw new Error(`Failed to fetch IDs: ${res.status}`);
+                ids = await res.json();
+                populateSampleSelect();
+                await loadItem(index);
+            } catch (e) { console.error(e); showError(String(e)); } finally { setLoading(false); }
+        }
+
+        async function loadItem(i) {
+            clearError(); document.getElementById('position').textContent = `${i + 1} / ${ids.length}`;
+            const itemUrl = dataset === 'new' ? `/data/new/item?index=${i}` : (dataset === 'old' ? `/data/old/item?index=${i}` : `/data/qwen3/item?index=${i}`);
+            try {
+                const res = await fetch(itemUrl);
+                if (!res.ok) throw new Error(`Failed to fetch item ${i}: ${res.status}`);
+                const rec = await res.json();
+                renderRecord(rec);
+            } catch (e) { console.error(e); showError(String(e)); }
+        }
+
+        function setLoading(isLoading) { document.getElementById('prevBtn').disabled = isLoading; document.getElementById('nextBtn').disabled = isLoading; const select = document.getElementById('sampleSelect'); select.disabled = isLoading; if (isLoading) select.innerHTML = '<option>Loading...</option>'; }
+
+        function populateSampleSelect() { const select = document.getElementById('sampleSelect'); select.innerHTML=''; ids.forEach((sid, i)=>{ const opt=document.createElement('option'); opt.value=String(i); opt.textContent=String(sid); select.appendChild(opt); }); if (ids.length>0) select.value='0'; }
+
+        function onSampleChange() { const select = document.getElementById('sampleSelect'); index = parseInt(select.value || '0', 10) || 0; loadItem(index); }
+        function prevSample() { if (index>0) { index-=1; syncSelect(); loadItem(index); } }
+        function nextSample() { if (index<ids.length-1) { index+=1; syncSelect(); loadItem(index); } }
+        function syncSelect() { const select = document.getElementById('sampleSelect'); select.value = String(index); }
+
+        function getAssistantFromMessages(messages) { if (!Array.isArray(messages)) return ''; const assistants = messages.filter(m => m && m.role === 'assistant'); const last = assistants[assistants.length - 1]; return last && typeof last.content === 'string' ? last.content : ''; }
+        function getSystemFromMessages(messages) { if (!Array.isArray(messages)) return ''; const sys = messages.find(m => m && m.role === 'system'); return sys && typeof sys.content === 'string' ? sys.content : ''; }
+        function getUserFromMessages(messages) { if (!Array.isArray(messages)) return ''; const usr = messages.find(m => m && m.role === 'user'); return usr && typeof usr.content === 'string' ? usr.content : ''; }
+        function prettyMaybeJson(text) { if (typeof text !== 'string') return ''; const trimmed = text.trim(); try { return JSON.stringify(JSON.parse(trimmed), null, 2); } catch { return trimmed; } }
+
+        async function lookupResearchQuestion(q) {
+            const status = document.getElementById('rqStatus');
+            const foundIn = document.getElementById('rqFoundIn');
+            const srcDom = document.getElementById('rqSourceDomain');
+            const tgtDom = document.getElementById('rqTargetDomain');
+            const extraBtn = document.getElementById('rqExtraBtn');
+            const extra = document.getElementById('rqExtra');
+            status.textContent = 'Looking up...'; foundIn.textContent='-'; srcDom.textContent='-'; tgtDom.textContent='-'; extraBtn.disabled = true; extra.style.display='none'; extra.textContent='-';
+            try {
+                const res = await fetch(`/rq/lookup?q=${encodeURIComponent(q)}`);
+                if (!res.ok) throw new Error(`Lookup failed: ${res.status}`);
+                const data = await res.json();
+                if (data && data.found) {
+                    foundIn.textContent = data.found_in || '-';
+                    srcDom.textContent = data.source_domain || '-';
+                    tgtDom.textContent = data.target_domain || '-';
+                    extraBtn.disabled = false;
+                    extra.textContent = JSON.stringify(data.item, null, 2);
+                    status.textContent = '';
+                } else {
+                    status.textContent = 'Not found in 1419 or 228.';
+                }
+            } catch (e) {
+                console.error(e);
+                status.textContent = String(e);
+            }
+        }
+
+        function toggleExtra() { const el = document.getElementById('rqExtra'); el.style.display = (el.style.display === 'none' || el.style.display === '') ? 'block' : 'none'; }
+
+        function renderRecord(rec) {
+            let messages = [];
+            if (rec) {
+                if (rec.messages) {
+                    messages = rec.messages;
+                } else if (dataset === 'qwen3' && Array.isArray(rec.input_messages)) {
+                    messages = rec.input_messages;
+                }
+            }
+            const userQ = rec && (rec.user_question || getUserFromMessages(messages)) || '-';
+            const sysPrompt = getSystemFromMessages(messages) || '-';
+            let sftText = rec && rec.sft_model_response ? rec.sft_model_response : '';
+            let baseText = rec && rec.base_model_response ? rec.base_model_response : '';
+            let gtText = getAssistantFromMessages(messages) || '';
+
+            if (dataset === 'qwen3' && typeof rec?.prediction === 'string') {
+                sftText = rec.prediction;
+                gtText = typeof rec.reference === 'string' ? rec.reference : '';
+                // Fetch Qwen2.5 SFTed from the "new" dataset aligned by index
+                document.getElementById('baseResponse').textContent = 'Loading Qwen2.5 SFTed...';
+                fetch(`/data/new/item?index=${index}`)
+                    .then(r => r.ok ? r.json() : Promise.reject(new Error(`Failed to fetch new/item ${index}`)))
+                    .then(newRec => {
+                        const txt = newRec && newRec.sft_model_response ? newRec.sft_model_response : '';
+                        document.getElementById('baseResponse').textContent = prettyMaybeJson(txt);
+                    })
+                    .catch(e => {
+                        console.error(e);
+                        document.getElementById('baseResponse').textContent = String(e);
+                    });
+            }
+
+            document.getElementById('userQuestion').textContent = userQ;
+            document.getElementById('systemPrompt').textContent = sysPrompt;
+            document.getElementById('sftResponse').textContent = prettyMaybeJson(sftText);
+            if (dataset !== 'qwen3') {
+                document.getElementById('baseResponse').textContent = prettyMaybeJson(baseText);
+            }
+            document.getElementById('gtResponse').textContent = prettyMaybeJson(gtText);
+
+            document.getElementById('prevBtn').disabled = index <= 0;
+            document.getElementById('nextBtn').disabled = index >= ids.length - 1;
+
+            if (typeof userQ === 'string' && userQ.trim().length > 0 && userQ !== lastRQ) {
+                lastRQ = userQ;
+                lookupResearchQuestion(userQ);
+            }
+        }
+
+        // Init
+        applyDatasetHeadings();
+        loadIds();
+        document.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') prevSample(); if (e.key === 'ArrowRight') nextSample(); });
+    </script>
+</body>
+</html> 
